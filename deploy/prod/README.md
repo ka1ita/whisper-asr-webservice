@@ -1,39 +1,56 @@
 # Production deployment (offline / air-gapped server)
 
-Runs the preloaded offline image (`asr-webservice:offline`) that was built and exported on
-a machine with internet access — see [deploy/dev/offline/](../dev/offline/README.md) for
-the build/export side. This directory is self-contained: the `service-*` scripts operate
-on the `docker-compose.yml` next to themselves, so the whole `deploy/prod/` folder can be
-copied to the server as-is (it doesn't need the rest of the repo).
+This folder holds everything the server needs, and it doesn't need the rest of the repo.
+Copy it to the server as-is. The image and the models arrive as two separate tars, built
+on a machine with internet access (see [deploy/dev/offline/](../dev/offline/README.md)):
 
-## 1. One-time setup on the server
-
-Transfer the image tar (from `dist/`, e.g. `asr-webservice-preloaded.tar`) and this
-`deploy/prod/` folder to the server, then:
-
-```bash
-docker load -i asr-webservice-preloaded.tar
+```text
+deploy/prod/
+  docker-compose.yml
+  service-{start,stop,restart,logs,update}.sh
+  .env                         # optional config, see below
+  dist/                        # inbox: drop transferred tars here
+  models/                      # unpacked models, mounted at /root/.cache (created by service-update.sh)
 ```
 
-Optionally create a `.env` file next to `docker-compose.yml` (git-ignored; docker compose
-reads it automatically) to configure the service without editing the compose file:
+## Install or update
+
+Put whatever changed into `dist/` and run:
+
+```bash
+./deploy/prod/service-update.sh
+```
+
+- `dist/asr-webservice-image*.tar` is loaded with `docker load`.
+- `dist/asr-webservice-models.tar` is unpacked into `models/`, replacing the old folder.
+  The new copy is unpacked next to the old one first, so you need free disk space for both.
+- The script then recreates the container and waits until it answers on :9000.
+- Each tar is deleted once it is installed.
+
+**A models-only update needs no image tar, and no image rebuild.** For the first install,
+ship both.
+
+## Configuration
+
+Optionally, create a `.env` file next to `docker-compose.yml`:
 
 ```bash
 HF_TOKEN=hf_xxx          # only needed for diarization (license check on cached models)
-#ASR_ENGINE=whisperx     # any engine/model combination baked in by warmup_models.py
+#ASR_ENGINE=whisperx     # any engine/model combination in the models tar
 #ASR_MODEL=large-v3
-#ASR_IMAGE=asr-webservice:offline-gpu   # if you shipped the GPU variant
+#ASR_IMAGE=asr-webservice:offline-gpu   # if you shipped the GPU image
 ```
 
-Defaults without a `.env`: `asr-webservice:offline` image, `gigaam` / `v3_ctc`.
+Without a `.env`, the service uses the `asr-webservice:offline` image and `gigaam` / `v3_ctc`.
+After you edit `.env`, run `service-restart.sh`.
 
-## 2. Day-to-day operation
+## Day-to-day
 
 ```bash
 ./deploy/prod/service-start.sh     # start, then wait until ready on :9000
-./deploy/prod/service-stop.sh      # stop and remove the container (image stays)
-./deploy/prod/service-restart.sh   # recreate (e.g. after editing .env), wait until ready
+./deploy/prod/service-stop.sh      # stop and remove the container (image and models stay)
+./deploy/prod/service-restart.sh   # recreate (after editing .env), wait until ready
 ./deploy/prod/service-logs.sh      # follow the logs (last 100 lines + live)
 ```
 
-Swagger UI: http://localhost:9000/docs
+Swagger UI: <http://localhost:9000/docs>

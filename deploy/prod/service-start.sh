@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Starts the asr-webservice production container via docker compose, using the preloaded
-# offline image (asr-webservice:offline), then waits until the webservice answers on :9000.
-# The image must already be on this host — on the isolated server load the transferred tar
-# first: docker load -i <asr-webservice-preloaded tar>.
+# Starts the asr-webservice production container via docker compose, then waits until the
+# webservice answers on :9000. The image and models must already be installed - drop the
+# transferred tars into dist/ and run service-update.sh (which also starts the service).
 #
 # Usage (from anywhere; the script operates on the compose file next to itself):
 #   ./deploy/prod/service-start.sh
@@ -21,8 +20,13 @@ image="$(docker compose -f docker-compose.yml config --images | head -n 1)"
 
 if ! docker image inspect "$image" >/dev/null 2>&1; then
   echo "ERROR: image '${image}' not found on this host." >&2
-  echo "Load the transferred tar first, e.g.:" >&2
-  echo "  docker load -i asr-webservice-preloaded.tar" >&2
+  echo "Put the image tar into dist/ and run ./service-update.sh." >&2
+  exit 1
+fi
+
+if [[ -z "$(ls -A models 2>/dev/null)" ]]; then
+  echo "ERROR: models/ is missing or empty." >&2
+  echo "Put asr-webservice-models.tar into dist/ and run ./service-update.sh." >&2
   exit 1
 fi
 

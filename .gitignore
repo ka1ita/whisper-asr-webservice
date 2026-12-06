@@ -7,6 +7,7 @@
 /dist/*
 /deploy/prod/dist/*
 !/deploy/prod/dist/.gitkeep
+/deploy/prod/models*
 build
 _build
 .cache
