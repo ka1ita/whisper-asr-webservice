@@ -24,6 +24,12 @@
     export ASR_ENGINE=gigaam
     ```
 
+=== ":octicons-file-code-16: `qwen3_asr`"
+
+    ```shell
+    export ASR_ENGINE=qwen3_asr
+    ```
+
 ### Configuring the `Model`
 
 ```shell
@@ -61,6 +67,35 @@ Audio longer than 30 seconds is automatically handled via GigaAM's own long-form
 GigaAM's own native voice-activity-detection model (downloaded from GigaAM's CDN, no `HF_TOKEN` needed
 for this part). `v4_*`/`multilingual_v2_*` models produce both a normalized ("e2e") and a raw
 transcription internally; this engine always uses the normalized "e2e" output.
+
+For the `qwen3_asr` engine ([Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR), 30 languages with
+automatic language identification), `ASR_MODEL` is a Hugging Face repo id or a local model directory:
+
+- `Qwen/Qwen3-ASR-1.7B` (default on GPU)
+- `Qwen/Qwen3-ASR-0.6B` (default on CPU)
+
+Additional `qwen3_asr` options:
+
+```shell
+export QWEN3_ASR_ALIGNER=Qwen/Qwen3-ForcedAligner-0.6B  # "" to disable
+export QWEN3_ASR_CHUNK_SECONDS=30
+export QWEN3_ASR_BATCH_SIZE=8
+export QWEN3_ASR_MAX_NEW_TOKENS=1024
+```
+
+- `QWEN3_ASR_ALIGNER`: forced-aligner model used for word timestamps and sentence-level segments
+  (default `Qwen/Qwen3-ForcedAligner-0.6B`, loaded alongside the ASR model). It supports 11 languages
+  (Chinese, English, Cantonese, French, German, Italian, Japanese, Korean, Portuguese, Russian, Spanish);
+  for other languages, or when set to `""`, timestamps are only per audio chunk. It is skipped for
+  plain `txt` output without diarization.
+- `QWEN3_ASR_CHUNK_SECONDS`: audio is split at quiet points into chunks of at most this length and
+  transcribed as one batch (default `30`; capped at `180` while the aligner is used).
+- `QWEN3_ASR_BATCH_SIZE`: maximum chunks per forward pass (default `8`; lower it to save memory).
+- `QWEN3_ASR_MAX_NEW_TOKENS`: maximum generated tokens per chunk (default `1024`; raise it together
+  with `QWEN3_ASR_CHUNK_SECONDS`).
+
+The `qwen3_asr` engine ignores `ASR_QUANTIZATION`: it runs in `bfloat16` (or `float16`) on GPU and
+`float32` on CPU.
 
 ### Configuring the `Model Path`
 
@@ -123,7 +158,7 @@ export HF_TOKEN=your_token_here
 ```
 
 Required when using the WhisperX engine to download the diarization model, and when using diarization
-with the GigaAM engine.
+with the GigaAM or Qwen3-ASR engines.
 
 When using `docker compose`, copy `.env.example` to `.env` and set `HF_TOKEN` there instead —
 `docker-compose.yml` and `docker-compose.gpu.yml` both load it via `env_file`.

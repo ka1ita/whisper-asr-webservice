@@ -18,11 +18,15 @@ There are 2 endpoints available:
     with the index at the end of the file, as most phones and recorders produce) are supported.
   - If the file cannot be decoded or contains no audio samples, both `/asr` and `/detect-language` respond with
     `400 Bad Request` and a `detail` message (including FFmpeg's error output when available) instead of a `500`.
-- You can enable word level timestamps output by `word_timestamps` parameter (Faster Whisper and GigaAM).
+- You can enable word level timestamps output by `word_timestamps` parameter (Faster Whisper, GigaAM and Qwen3-ASR).
 - You can Enable the voice activity detection (VAD) to filter out parts of the audio without speech  by `vad_filter` parameter (only with `Faster Whisper` for now).
 - The GigaAM engine only supports `transcribe` (not `translate`); language coverage depends on the
   configured model - the default (`v4_*`) handles Russian and English, older `v1`-`v3` lines are
   Russian-only, and `multilingual_*`/`multilingual_v2_*` cover more languages.
+- The Qwen3-ASR engine only supports `transcribe` (not `translate`) and covers 30 languages; a `language`
+  it doesn't support is ignored (auto-detected instead, with a warning in the log). `initial_prompt` is
+  passed to it as context, which can help with names and terminology. `/detect-language` reports a
+  confidence of `1.0` (the model gives no probability), or `0.0` with `en` if no language was recognized.
 
 ### Request URL Query Params
 
@@ -32,12 +36,12 @@ There are 2 endpoints available:
 | output          | `text` (default), `json`, `vtt`, `srt`, `tsv`    | Output format                                                            |
 | task            | `transcribe`, `translate`                        | Task type - transcribe in source language or translate to English       |
 | language        | `en` (default is auto recognition)               | Source language code (see supported languages)                          |
-| word_timestamps | false (default)                                  | Enable word-level timestamps (Faster Whisper and GigaAM only)           |
+| word_timestamps | false (default)                                  | Enable word-level timestamps (Faster Whisper, GigaAM and Qwen3-ASR only) |
 | vad_filter      | false (default)                                  | Enable voice activity detection filtering (Faster Whisper only)         |
 | encode          | true (default)                                   | Encode audio through FFmpeg before processing                           |
-| diarize         | false (default)                                  | Enable speaker diarization (WhisperX and GigaAM only)                   |
-| min_speakers    | null (default)                                   | Minimum number of speakers for diarization (WhisperX and GigaAM only)   |
-| max_speakers    | null (default)                                   | Maximum number of speakers for diarization (WhisperX and GigaAM only)   |
+| diarize         | false (default)                                  | Enable speaker diarization (WhisperX, GigaAM and Qwen3-ASR only)                   |
+| min_speakers    | null (default)                                   | Minimum number of speakers for diarization (WhisperX, GigaAM and Qwen3-ASR only)   |
+| max_speakers    | null (default)                                   | Maximum number of speakers for diarization (WhisperX, GigaAM and Qwen3-ASR only)   |
 
 Example request with cURL
 

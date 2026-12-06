@@ -23,6 +23,9 @@ WHISPER_SIZES = ["tiny", "medium", "large-v3", "large-v3-turbo"]
 # GigaAM model names - see docs/environmental-variables.md for the full list of options.
 GIGAAM_MODELS = ["v3_rnnt", "v3_ctc", "v3_e2e_rnnt", "v3_e2e_ctc"]
 
+# Qwen3-ASR models (HF repo ids): ASR models plus the forced aligner used for timestamps.
+QWEN3_ASR_MODELS = ["Qwen/Qwen3-ASR-0.6B", "Qwen/Qwen3-ASR-1.7B", "Qwen/Qwen3-ForcedAligner-0.6B"]
+
 # Languages to preload whisperx word-alignment models for.
 ALIGN_LANGUAGES = ["en", "ru"]
 
@@ -93,6 +96,15 @@ def warm_gigaam():
         os.remove(wav_path)
 
 
+def warm_qwen3_asr():
+    from huggingface_hub import snapshot_download
+
+    # Download only: transformers' from_pretrained(<repo id>) resolves these from the HF cache.
+    for repo_id in QWEN3_ASR_MODELS:
+        print(f"[qwen3_asr] downloading {repo_id}")
+        snapshot_download(repo_id)
+
+
 if __name__ == "__main__":
     if not CONFIG.HF_TOKEN:
         print(
@@ -104,6 +116,7 @@ if __name__ == "__main__":
     warm_faster_whisper()
     warm_whisperx()
     warm_gigaam()
+    warm_qwen3_asr()
 
     print("Done. Cache contents:")
     os.system(f'du -sh "{CONFIG.MODEL_PATH}" 2>/dev/null')
