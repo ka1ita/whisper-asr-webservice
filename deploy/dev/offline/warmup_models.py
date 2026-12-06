@@ -3,8 +3,8 @@ Downloads every model this offline deployment needs into /root/.cache. Run by
 build-models.sh inside a throwaway container whose /root/.cache is the docker volume
 asr-offline-models; that volume is then packed into the models tar shipped to the server.
 
-Requires HF_TOKEN in the environment for the gated pyannote models (whisperx diarization,
-gigaam's long-form VAD segmentation model) - transcription-only models download without it.
+Requires HF_TOKEN in the environment for the gated pyannote diarization model (whisperx) -
+everything else downloads without it. GigaAM's long-form VAD comes from GigaAM's own CDN.
 
 Edit the constants below to change which models get packed.
 """
@@ -20,7 +20,7 @@ from app.config import CONFIG  # noqa: E402
 WHISPER_SIZES = ["tiny", "medium", "large-v3", "large-v3-turbo"]
 
 # GigaAM model names - see docs/environmental-variables.md for the full list of options.
-GIGAAM_MODELS = ["v3_rnnt", "v3_ctc", "v3_e2e_rnnt", "v3_e2e_ctc"]
+GIGAAM_MODELS = ["v4_rnnt", "v4_ctc", "v3_rnnt", "v3_ctc", "v3_e2e_rnnt", "v3_e2e_ctc"]
 
 # Qwen3-ASR models (HF repo ids): ASR models plus the forced aligner used for timestamps.
 QWEN3_ASR_MODELS = ["Qwen/Qwen3-ASR-0.6B", "Qwen/Qwen3-ASR-1.7B", "Qwen/Qwen3-ForcedAligner-0.6B"]
@@ -85,7 +85,7 @@ def warm_gigaam():
         print(f"[gigaam] downloading {name}")
         models[name] = gigaam.load_model(name, device="cpu")
 
-    print("[gigaam] downloading long-form VAD segmentation model (requires HF_TOKEN)")
+    print("[gigaam] downloading long-form VAD model")
     wav_path = "/tmp/gigaam_warmup_silence.wav"
     _make_silent_wav(wav_path)
     try:
@@ -107,8 +107,8 @@ def warm_qwen3_asr():
 if __name__ == "__main__":
     if not CONFIG.HF_TOKEN:
         print(
-            "WARNING: HF_TOKEN is not set - gated pyannote models (whisperx diarization, "
-            "gigaam long-form VAD) will fail to download."
+            "WARNING: HF_TOKEN is not set - the gated pyannote diarization model (whisperx) "
+            "will fail to download."
         )
 
     warm_openai_whisper()

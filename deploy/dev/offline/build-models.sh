@@ -9,7 +9,7 @@
 #   docker volume rm asr-offline-models
 #
 # Uses the image from build-image.sh (CPU) - run that first. Requires HF_TOKEN in the
-# environment for the gated pyannote models (whisperx diarization, gigaam long-form VAD):
+# environment for the gated pyannote diarization model (whisperx):
 # export it or `set -a; source deploy/dev/offline/.env; set +a`.
 #
 # Usage:
@@ -32,8 +32,8 @@ if ! docker image inspect "$image" >/dev/null 2>&1; then
 fi
 
 if [[ -z "${HF_TOKEN:-}" ]]; then
-  echo "WARNING: HF_TOKEN is not set - gated pyannote models (whisperx diarization, gigaam" >&2
-  echo "long-form VAD) will NOT be downloaded." >&2
+  echo "WARNING: HF_TOKEN is not set - the gated pyannote diarization model (whisperx)" >&2
+  echo "will NOT be downloaded." >&2
 fi
 
 # volume-nocopy: don't seed a new volume with the image's /root/.cache (poetry/pip caches).

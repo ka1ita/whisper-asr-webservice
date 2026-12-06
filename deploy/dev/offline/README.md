@@ -31,7 +31,7 @@ The model list is the constants at the top of [warmup_models.py](warmup_models.p
 - `gigaam`: `GIGAAM_MODELS`
 - `qwen3_asr`: `QWEN3_ASR_MODELS` (including the forced aligner)
 - `whisperx` word-alignment models: `ALIGN_LANGUAGES`
-- the diarization pipeline and gigaam's long-form VAD model (both are gated and need `HF_TOKEN`)
+- the diarization pipeline (gated, needs `HF_TOKEN`) and gigaam's long-form VAD model (no token needed)
 
 The script needs the CPU image from `build-image.sh`. The same models tar works with the
 GPU image too, because the weights don't depend on the device.
