@@ -14,6 +14,10 @@ There are 2 endpoints available:
   - **translate**: will provide an English transcript no matter which language was spoken.
 - Files are automatically converted with FFmpeg.
   - Full list of supported [audio](https://ffmpeg.org/general.html#Audio-Codecs) and [video](https://ffmpeg.org/general.html#Video-Codecs) formats.
+  - The upload is spooled to a temporary file before decoding, so seek-dependent containers (e.g. `.m4a`/`.mp4`/`.mov`
+    with the index at the end of the file, as most phones and recorders produce) are supported.
+  - If the file cannot be decoded or contains no audio samples, both `/asr` and `/detect-language` respond with
+    `400 Bad Request` and a `detail` message (including FFmpeg's error output when available) instead of a `500`.
 - You can enable word level timestamps output by `word_timestamps` parameter (Faster Whisper and GigaAM).
 - You can Enable the voice activity detection (VAD) to filter out parts of the audio without speech  by `vad_filter` parameter (only with `Faster Whisper` for now).
 - The GigaAM engine only supports `transcribe` (not `translate`); language coverage depends on the

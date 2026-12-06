@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 import click
 import uvicorn
-from fastapi import FastAPI, File, Query, UploadFile, applications
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile, applications
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -15,12 +15,21 @@ from whisper import tokenizer
 
 from app.config import CONFIG
 from app.factory.asr_model_factory import ASRModelFactory
-from app.utils import load_audio
+from app.utils import AudioDecodeError, load_audio
 
 asr_model = ASRModelFactory.create_asr_model()
 asr_model.load_model()
 
 LANGUAGE_CODES = sorted(tokenizer.LANGUAGES.keys())
+
+
+def _decode_upload(endpoint: str, audio_file: UploadFile, encode: bool):
+    """Decode an upload, turning undecodable/empty audio into a 400 instead of a 500 deep inside an engine."""
+    try:
+        return load_audio(audio_file.file, encode)
+    except AudioDecodeError as e:
+        print(f"[{CONFIG.ASR_ENGINE}] {endpoint} rejected: file={audio_file.filename!r}: {e}")
+        raise HTTPException(status_code=400, detail=f"Could not decode audio file {audio_file.filename!r}: {e}") from e
 
 projectMetadata = importlib.metadata.metadata("asr-webservice")
 app = FastAPI(
@@ -95,16 +104,24 @@ async def asr(
             f"diarize={diarize}, output={output}"
         )
     start_time = time.time()
-    result = asr_model.transcribe(
-        load_audio(audio_file.file, encode),
-        task,
-        language,
-        initial_prompt,
-        vad_filter,
-        word_timestamps,
-        {"diarize": diarize, "min_speakers": min_speakers, "max_speakers": max_speakers},
-        output,
-    )
+    audio = _decode_upload("/asr", audio_file, encode)
+    try:
+        result = asr_model.transcribe(
+            audio,
+            task,
+            language,
+            initial_prompt,
+            vad_filter,
+            word_timestamps,
+            {"diarize": diarize, "min_speakers": min_speakers, "max_speakers": max_speakers},
+            output,
+        )
+    except Exception as e:
+        print(
+            f"[{CONFIG.ASR_ENGINE}] /asr failed: file={audio_file.filename!r} after {time.time() - start_time:.1f}s: "
+            f"{type(e).__name__}: {e}"
+        )
+        raise
     if CONFIG.REQUEST_LOGGING:
         print(f"[{CONFIG.ASR_ENGINE}] /asr done: file={audio_file.filename!r} in {time.time() - start_time:.1f}s")
     return StreamingResponse(
@@ -125,7 +142,15 @@ async def detect_language(
     if CONFIG.REQUEST_LOGGING:
         print(f"[{CONFIG.ASR_ENGINE}] /detect-language start: file={audio_file.filename!r}")
     start_time = time.time()
-    detected_lang_code, confidence = asr_model.language_detection(load_audio(audio_file.file, encode))
+    audio = _decode_upload("/detect-language", audio_file, encode)
+    try:
+        detected_lang_code, confidence = asr_model.language_detection(audio)
+    except Exception as e:
+        print(
+            f"[{CONFIG.ASR_ENGINE}] /detect-language failed: file={audio_file.filename!r} "
+            f"after {time.time() - start_time:.1f}s: {type(e).__name__}: {e}"
+        )
+        raise
     if CONFIG.REQUEST_LOGGING:
         print(
             f"[{CONFIG.ASR_ENGINE}] /detect-language done: file={audio_file.filename!r} "
