@@ -17,6 +17,7 @@ Current release (v1.10.0) supports following whisper models:
 - [SYSTRAN/faster-whisper](https://github.com/SYSTRAN/faster-whisper)@[v1.2.1](https://github.com/SYSTRAN/faster-whisper/releases/tag/v1.2.1)
 - [whisperX](https://github.com/m-bain/whisperX)@[v3.4.5](https://github.com/m-bain/whisperX/releases/tag/v3.4.5)
 - [GigaAM](https://github.com/salute-developers/GigaAM) (Russian/English `v4` by default, with Russian-only `v1`-`v3` and multilingual model variants)
+- [Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR) (30 languages with automatic language identification, word timestamps via Qwen3-ForcedAligner)
 
 ## Quick Usage
 
@@ -50,11 +51,11 @@ docker run -d -p 9000:9000 \
 
 ## Key Features
 
-- Multiple ASR engines support (OpenAI Whisper, Faster Whisper, WhisperX, GigaAM)
+- Multiple ASR engines support (OpenAI Whisper, Faster Whisper, WhisperX, GigaAM, Qwen3-ASR)
 - Multiple output formats (text, JSON, VTT, SRT, TSV)
 - Word-level timestamps support
 - Voice activity detection (VAD) filtering
-- Speaker diarization (with WhisperX or GigaAM)
+- Speaker diarization (with WhisperX, GigaAM or Qwen3-ASR)
 - FFmpeg integration for broad audio/video format support
 - GPU acceleration support
 - Configurable model loading/unloading
@@ -64,7 +65,7 @@ docker run -d -p 9000:9000 \
 
 Key configuration options:
 
-- `ASR_ENGINE`: Engine selection (openai_whisper, faster_whisper, whisperx, gigaam)
+- `ASR_ENGINE`: Engine selection (openai_whisper, faster_whisper, whisperx, gigaam, qwen3_asr)
 - `ASR_MODEL`: Model selection (tiny, base, small, medium, large-v3, etc.)
 - `ASR_MODEL_PATH`: Custom path to store/load models
 - `ASR_DEVICE`: Device selection (cuda, cpu)

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Force-recreates the asr-webservice production container without reloading the image —
-# use this after changing ASR_ENGINE / ASR_MODEL / HF_TOKEN in the .env file, since
-# `docker compose up` alone won't recreate an already-running container just because .env
-# changed.
+# Force-recreates the asr-webservice production container — use this after changing
+# ASR_ENGINE / ASR_MODEL / HF_TOKEN in the .env file, since `docker compose up` alone won't
+# recreate an already-running container just because .env changed. service-update.sh calls
+# it after installing a new image or models.
 #
 # Usage (from anywhere; the script operates on the compose file next to itself):
 #   ./deploy/prod/service-restart.sh

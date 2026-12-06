@@ -1,13 +1,12 @@
 """
-Downloads every model this offline deployment needs so they end up cached under
-/root/.cache inside the container's filesystem. Run once inside a throwaway container
-built from the asr-webservice image (see build-offline-image.sh), then
-`docker commit` that container to bake the cache into a new image for offline transfer.
+Downloads every model this offline deployment needs into /root/.cache. Run by
+build-models.sh inside a throwaway container whose /root/.cache is the docker volume
+asr-offline-models; that volume is then packed into the models tar shipped to the server.
 
 Requires HF_TOKEN in the environment for the gated pyannote models (whisperx diarization,
 gigaam's long-form VAD segmentation model) - transcription-only models download without it.
 
-Edit the constants below to change which models get baked in.
+Edit the constants below to change which models get packed.
 """
 import os
 import wave
@@ -22,6 +21,9 @@ WHISPER_SIZES = ["tiny", "medium", "large-v3", "large-v3-turbo"]
 
 # GigaAM model names - see docs/environmental-variables.md for the full list of options.
 GIGAAM_MODELS = ["v3_rnnt", "v3_ctc", "v3_e2e_rnnt", "v3_e2e_ctc"]
+
+# Qwen3-ASR models (HF repo ids): ASR models plus the forced aligner used for timestamps.
+QWEN3_ASR_MODELS = ["Qwen/Qwen3-ASR-0.6B", "Qwen/Qwen3-ASR-1.7B", "Qwen/Qwen3-ForcedAligner-0.6B"]
 
 # Languages to preload whisperx word-alignment models for.
 ALIGN_LANGUAGES = ["en", "ru"]
@@ -93,6 +95,15 @@ def warm_gigaam():
         os.remove(wav_path)
 
 
+def warm_qwen3_asr():
+    from huggingface_hub import snapshot_download
+
+    # Download only: transformers' from_pretrained(<repo id>) resolves these from the HF cache.
+    for repo_id in QWEN3_ASR_MODELS:
+        print(f"[qwen3_asr] downloading {repo_id}")
+        snapshot_download(repo_id)
+
+
 if __name__ == "__main__":
     if not CONFIG.HF_TOKEN:
         print(
@@ -104,6 +115,7 @@ if __name__ == "__main__":
     warm_faster_whisper()
     warm_whisperx()
     warm_gigaam()
+    warm_qwen3_asr()
 
     print("Done. Cache contents:")
     os.system(f'du -sh "{CONFIG.MODEL_PATH}" 2>/dev/null')
