@@ -12,6 +12,7 @@ Whisper ASR Webservice is a FastAPI-based speech recognition webservice built ar
 # Install poetry v2.X, then install deps (choose one extra)
 pip3 install poetry
 poetry install --extras cpu    # or: poetry install --extras cuda
+poetry run pip install --no-deps qwen-asr==0.0.6   # qwen3_asr engine; see note below
 
 # Run the service locally
 poetry run asr-webservice --host 0.0.0.0 --port 9000
@@ -24,6 +25,8 @@ poetry run black .
 # Tests
 poetry run pytest
 ```
+
+`qwen-asr` is deliberately not a Poetry dependency: its metadata hard-requires `gradio`/`flask`/`sox` (demo CLI only), and `gradio` drags Poetry's resolver into a near-endless backtrack against the `huggingface-hub<1.0` pin. Both Dockerfiles `pip install --no-deps` it after `poetry install`, and `pyproject.toml` lists the deps its inference code actually imports (`accelerate`, `nagisa`, `soynlp`, `librosa`, `soundfile`). Bumping `qwen-asr` means updating the version in both Dockerfiles and the docs, and re-checking its pins.
 
 There is currently no `tests/` directory and no lint/test job in CI — `.github/workflows/` only builds and publishes Docker images on tag push. If you add tests, `pytest` is already a dev dependency and will pick them up.
 

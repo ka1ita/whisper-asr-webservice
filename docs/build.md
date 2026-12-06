@@ -20,6 +20,13 @@ Install dependencies for cuda
 poetry install --extras cuda
 ```
 
+Install the Qwen3-ASR package (needed for `ASR_ENGINE=qwen3_asr`) without its declared dependencies -
+those pull in `gradio`/`flask` for its demo UI; the ones the engine needs are already in `pyproject.toml`:
+
+```shell
+poetry run pip install --no-deps qwen-asr==0.0.6
+```
+
 !!! Note
     By default, this will install the CPU version of PyTorch. For GPU support, you'll need to install the appropriate CUDA version of PyTorch separately:
     ```shell

@@ -1,6 +1,7 @@
 # 021 - Add Qwen3-ASR as a new ASR engine
 
-**Status:** To do
+**Status:** Done (runtime-verified on CPU with `Qwen/Qwen3-ASR-0.6B`; full Docker image rebuild not completed - see
+follow-ups)
 
 ## Ask
 
@@ -8,110 +9,115 @@ Add [Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR) (Alibaba Qwen's LLM-based m
 family) as a fifth interchangeable engine, `qwen3_asr`, alongside `openai_whisper`, `faster_whisper`,
 `whisperx`, and `gigaam`.
 
-## Preliminary research (pre-implementation, verify before relying on it)
+## Research findings
 
-Gathered from the upstream README, `pyproject.toml`, `qwen_asr/inference/qwen3_asr.py` and
-`qwen_asr/inference/utils.py` on `main`. Not yet read: `qwen_asr/core/` (transformers/vLLM backends),
-`qwen3_forced_aligner.py`, HF model cards. Re-read the source at the commit/version actually pinned.
+Read the actual `qwen-asr` 0.0.6 wheel source (`qwen_asr/inference/qwen3_asr.py`, `qwen3_forced_aligner.py`,
+`utils.py`, `core/transformers_backend/`), not just the README:
 
-### Models
+- **Models**: `Qwen/Qwen3-ASR-1.7B`, `Qwen/Qwen3-ASR-0.6B`; timestamps need the separate
+  `Qwen/Qwen3-ForcedAligner-0.6B`. Apache-2.0. The original (non-`-hf`) repo ids are the right ones: the
+  package registers its own `qwen3_asr` model type with transformers' `AutoModel`.
+- **API**: `Qwen3ASRModel.from_pretrained(repo, max_inference_batch_size, max_new_tokens, **AutoModel kwargs)`;
+  `transcribe(audio, context, language, return_time_stamps)` accepts `(np.ndarray, sr)` tuples (no temp file
+  needed) or lists of them (batched), and returns `ASRTranscription(language, text, time_stamps)`.
+  - `language` is a full **name** (`"Russian"`), 30 supported; `None` auto-detects and the result's
+    `language` is a comma-joined name list (`"Chinese,English"`), `""` for silence.
+  - `context` is a free-text system prompt.
+  - It chunks long audio itself (`split_audio_into_chunks`, low-energy cut points; max 1200s per chunk, 180s
+    with timestamps) but joins chunk texts with `""` (no space) and defaults to `max_new_tokens=512` - too few
+    for multi-minute chunks.
+- **Forced aligner**: 11 languages (Chinese, English, Cantonese, French, German, Italian, Japanese, Korean,
+  Portuguese, Russian, Spanish). Returns punctuation-stripped tokens (letters/digits/apostrophes only; CJK
+  per character; `nagisa` for Japanese, `soynlp` for Korean) with start/end seconds. No segment output.
+- No translation, no diarization; streaming is vLLM-only (out of scope).
+- **Dependencies**: `qwen-asr`'s metadata hard-requires `transformers==4.57.6` (already this project's
+  version), `accelerate==1.12.0`, `nagisa==0.2.11`, `soynlp==0.0.493`, `librosa`, `soundfile`, plus `gradio`,
+  `flask`, `sox`, `qwen-omni-utils`, `pytz` - the latter group used only by its demo CLI / not imported by
+  the inference path. Latest `gradio` needs `huggingface-hub>=1.16` while `transformers` 4.57.6 (and this
+  project's pin) need `<1.0`, which sent Poetry's resolver into an hours-long backtrack.
 
-- ASR: `Qwen/Qwen3-ASR-1.7B`, `Qwen/Qwen3-ASR-0.6B`. Timestamps: `Qwen/Qwen3-ForcedAligner-0.6B`.
-  `-hf` variants of all three exist (native Transformers support, upstream news 2026-06-26) - which repo
-  ids the `qwen-asr` package itself expects is unconfirmed.
-- License: Apache-2.0.
-- ASR languages (30, `SUPPORTED_LANGUAGES`): Chinese, English, Cantonese, Arabic, German, French, Spanish,
-  Portuguese, Indonesian, Italian, Korean, Russian, Thai, Vietnamese, Japanese, Turkish, Hindi, Malay,
-  Dutch, Swedish, Danish, Finnish, Polish, Czech, Filipino, Persian, Greek, Romanian, Hungarian,
-  Macedonian (+ 22 Chinese dialects). Language is passed as a full **name** (`"Russian"`), not an ISO
-  code - the engine must map this project's ISO codes (`ru`) both ways.
-- Forced aligner languages (11): Chinese, English, Cantonese, French, German, Italian, Japanese, Korean,
-  Portuguese, Russian, Spanish.
+## What was done
 
-### Install / dependencies
+- [`app/asr_models/qwen3_asr_engine.py`](../app/asr_models/qwen3_asr_engine.py) - new `Qwen3ASR` engine
+  (Transformers backend):
+  - `load_model`: ASR model + forced aligner (`CONFIG.QWEN3_ASR_ALIGNER`, `""` disables) in bfloat16
+    (float16 if unsupported) on CUDA, float32 on CPU; shared diarization pipeline.
+  - `transcribe`: splits audio with upstream's `split_audio_into_chunks` at `QWEN3_ASR_CHUNK_SECONDS`
+    (default 30, capped at 180 when aligning) and transcribes all chunks as one batch; Whisper ISO code ->
+    Qwen name mapping (built from `whisper.tokenizer.LANGUAGES`, plus `tl` -> `Filipino`), unsupported
+    codes fall back to auto-detect with a warning; `initial_prompt` -> `context`; `task=translate` ignored
+    with a warning.
+  - Alignment runs (one batch) only when useful - `word_timestamps`, `diarize`, or `srt`/`vtt`/`tsv`/`json`
+    output - and only for chunks in an aligner-supported language. Aligned tokens are mapped back onto the
+    transcript's whitespace-separated words to keep punctuation/casing (falls back to raw aligner tokens on
+    count mismatch or for CJK/Korean), then re-cut into segments at sentence-final punctuation, pauses
+    > 1s, or 15s length. Without alignment each chunk is one segment.
+  - Diarization via `whisperx.diarize.assign_word_speakers` with the `[SPEAKER_XX]: ` prefix convention.
+  - `language_detection`: transcribes the first 30s with auto-detect; returns confidence 1.0 (no
+    probability available), or `("en", 0.0)` if nothing was recognized.
+- [`app/config.py`](../app/config.py) - `ASR_MODEL` default `Qwen/Qwen3-ASR-1.7B` on CUDA / `Qwen/Qwen3-ASR-0.6B`
+  on CPU; new `QWEN3_ASR_ALIGNER`, `QWEN3_ASR_CHUNK_SECONDS`, `QWEN3_ASR_BATCH_SIZE` (8),
+  `QWEN3_ASR_MAX_NEW_TOKENS` (1024), echoed in the startup config line; HF_TOKEN warning for diarization.
+- [`app/factory/asr_model_factory.py`](../app/factory/asr_model_factory.py),
+  [`app/webservice.py`](../app/webservice.py) - registered `qwen3_asr`; `word_timestamps`/`diarize`/speaker
+  params visible in Swagger for it.
+- **Dependency (no-deps install)**: `qwen-asr` is *not* a Poetry dependency. Both
+  [`Dockerfile`](../Dockerfile) and [`Dockerfile.gpu`](../Dockerfile.gpu) run
+  `pip install --no-deps qwen-asr==0.0.6` after `poetry install`; [`pyproject.toml`](../pyproject.toml) lists
+  the runtime deps its inference code imports, at qwen-asr's pins: `accelerate==1.12.0`, `nagisa==0.2.11`,
+  `soynlp==0.0.493`, `librosa`, `soundfile`.
+  - [`poetry.lock`](../poetry.lock): a fresh `poetry lock` didn't finish in reasonable time (64 solver passes
+    / 1h+ CPU, one pass alone 45 min - this project's multi-source torch cpu/cuda markers make every resolve
+    slow), so the previously committed lock (which already contained everything with `qwen-asr` as a
+    dependency) was **pruned** instead: removed the packages no longer reachable from `pyproject.toml`'s
+    dependencies (`gradio`, `gradio-client`, `hf-gradio`, `flask`, `werkzeug`, `blinker`, `itsdangerous`,
+    `sox`, `qwen-asr`, `qwen-omni-utils`, `httpx`, `httpcore`, `orjson`, `pydub`, `safehttpx`, `groovy`,
+    `semantic-version`, `tomlkit`, `brotli`, `audioop-lts`) and recomputed `content-hash` with Poetry's own
+    `Locker._get_content_hash()`. Diff is deletions only plus the hash; no remaining version changed.
+    `poetry install --dry-run --extras cpu` (Poetry 2.5.2) accepts it and installs accelerate/nagisa/soynlp
+    with no gradio/flask. (`poetry check --lock` reports `Invalid source "pypi" referenced in dependencies`
+    - pre-existing, from the torch source markers in `pyproject.toml`, unrelated.)
+- Docs: [`docs/environmental-variables.md`](../docs/environmental-variables.md) (engine, models, the four
+  `QWEN3_ASR_*` options), [`docs/endpoints.md`](../docs/endpoints.md), [`docs/run.md`](../docs/run.md),
+  [`docs/build.md`](../docs/build.md) and [`README.md`](../README.md) (extra `pip install --no-deps` step for
+  non-Docker installs), [`CLAUDE.md`](../CLAUDE.md) (engine notes + why qwen-asr isn't a Poetry dep);
+  commented `ASR_ENGINE=qwen3_asr` examples in both compose files (active defaults unchanged).
+- [`deploy/dev/offline/warmup_models.py`](../deploy/dev/offline/warmup_models.py) - `snapshot_download`s
+  both ASR models and the aligner.
 
-- PyPI: `qwen-asr` (`0.0.6` at time of research), `requires-python >=3.9`. Optional `[vllm]` extra
-  (`vllm==0.14.0`).
-- Hard pins: `transformers==4.57.6` (**same version already in this project's `poetry.lock`** - good
-  sign), `accelerate==1.12.0`, `nagisa==0.2.11`, `soynlp==0.0.493`, plus `qwen-omni-utils`, `librosa`,
-  `soundfile`, `sox`, `gradio`, `flask`, `pytz`.
-- `torch` is not pinned directly; whether everything resolves against this project's `torch==2.7.1`
-  pin is **unconfirmed** - run `poetry lock` first (same throwaway-venv approach as tasks 009/019).
-- Concerns: `gradio`/`flask` are heavy, unneeded runtime deps (image size); `sox` may want a system SoX
-  binary in the Dockerfiles. Skip the `[vllm]` extra - it would almost certainly fight the torch pin.
+## Verified
 
-### Python API
+The full `docker build -f Dockerfile .` failed three times on PyPI read timeouts (`matplotlib`,
+`scikit-learn`, `babel` - network flakiness at the time; Docker Hub also had TLS handshake timeouts), never
+on dependency resolution. So runtime testing used a quick image: `FROM asr-webservice:latest` +
+`pip install accelerate==1.12.0 nagisa==0.2.11 soynlp==0.0.493 librosa` + `pip install --no-deps
+qwen-asr==0.0.6`, with the working-tree `app/` mounted. `ASR_ENGINE=qwen3_asr`, `ASR_MODEL=Qwen/Qwen3-ASR-0.6B`,
+CPU, no HF_TOKEN:
 
-```python
-from qwen_asr import Qwen3ASRModel
+- `audio/Levitan_02.02.1943.mp3` (3m10s Russian), `output=json&word_timestamps=true`, auto language -> 200 in
+  105s; `language: "ru"`, 24 sentence/pause segments, punctuated text, per-word timestamps carrying the
+  original punctuation (`"Москва:"`).
+- Same file, `output=srt&language=ru` -> correct SRT, 97s. `output=txt` (aligner skipped) -> 7 chunk lines, 79s.
+- `audio/voice-sample-96kbps.m4a` (English), `output=json` -> `en`, 7 sentence segments, accurate text, 24s.
+- `/detect-language`: Levitan -> `ru`, m4a -> `en` (confidence 1.0), ~17-20s each.
+- `language=la` (unsupported) + `output=tsv` -> warning logged, auto-detected English, correct TSV.
+- Restarted with `QWEN3_ASR_ALIGNER=` -> startup line shows `QWEN3_ASR_ALIGNER=disabled`; `output=srt` gives 7
+  ~30s chunk segments; `word_timestamps=true` yields no words, no error.
 
-model = Qwen3ASRModel.from_pretrained(
-    "Qwen/Qwen3-ASR-1.7B",
-    forced_aligner="Qwen/Qwen3-ForcedAligner-0.6B",  # optional, needed for timestamps
-    forced_aligner_kwargs=dict(dtype=..., device_map=...),
-    max_inference_batch_size=32, max_new_tokens=512,
-    dtype=torch.bfloat16, device_map="cuda:0",       # **kwargs -> AutoModel.from_pretrained
-)
-results = model.transcribe(audio, context="", language=None, return_time_stamps=False)
-# -> List[ASRTranscription(language: str, text: str, time_stamps: ForcedAlignResult | None)]
-```
+Accuracy notes (model, not engine): 0.6B makes some Russian word errors (`вынули` for `вынудили`) and rendered
+the closing `Совинформбюро` as `Soft Inform Bureau`.
 
-- `audio` accepts a path / URL / base64, **or a `(np.ndarray, sr)` tuple** - so unlike GigaAM no temp
-  WAV is needed; pass `(audio, 16000)` straight from `app/utils.py`'s decoded array.
-- `language=None` auto-detects; `result.language` is a comma-joined name list (`"Chinese,English"`),
-  `""` if unknown/silent.
-- `context` is a free-text system prompt - natural fit for the existing `initial_prompt` request param.
-- Long-form: `transcribe()` chunks internally at low-energy points - max chunk 1200s without timestamps,
-  180s with timestamps. No hard total-duration limit stated.
-- Timestamps come only from the forced aligner (items with `.text`, `.start_time`, `.end_time`,
-  word- or character-level), not from the ASR model. No native segment-level output.
-- No translation. No native diarization. Streaming exists but only on the vLLM backend - out of scope.
-- CPU inference is not documented (README examples are CUDA + bf16). Inference is synchronous.
+Test container removed. Left behind for re-testing: image `asr-webservice:qwen3-quick` and volume
+`qwen3_test_cache` (~2.5 GB of downloaded models) - delete with
+`docker rmi asr-webservice:qwen3-quick && docker volume rm qwen3_test_cache` when done.
 
-## Plan
+## Follow-ups / not done
 
-1. **Dependency** - add `qwen-asr` to `pyproject.toml` (pinned version), `poetry lock`, confirm
-   `torch`/`torchaudio`/`transformers`/`whisperx`/`gigaam` resolutions are unchanged. If it conflicts,
-   consider installing without deps and listing only the runtime deps actually needed.
-2. **Engine** - new `app/asr_models/qwen3_asr_engine.py` implementing `ASRModel`:
-   - `load_model`: `Qwen3ASRModel.from_pretrained(CONFIG.MODEL_NAME, ...)` with `device_map=CONFIG.DEVICE`
-     and dtype `bfloat16` on CUDA / `float32` on CPU; load the forced aligner too (configurable, see
-     below) plus the shared diarization pipeline from `app/diarization.py`.
-   - `transcribe`: ISO→name language mapping; `initial_prompt` → `context`;
-     `return_time_stamps=word_timestamps or diarize or output in (srt, vtt, tsv)`; build
-     `Segment`/`Word` dataclasses for `app/utils.py`'s writers (same path `gigaam`/`faster_whisper` use).
-     Since the aligner gives word/char items only, segments must be synthesized (e.g. split on sentence
-     punctuation / pauses); without timestamps, emit one segment spanning the whole clip.
-     `task=translate` → ignore with a warning (as `gigaam` does). Diarization via
-     `whisperx.diarize.assign_word_speakers`, `[SPEAKER_XX]: ` prefix convention.
-   - `language_detection`: run a short transcribe with `language=None`, map the first returned name
-     back to an ISO code. Real LID, unlike `gigaam`'s fixed `"ru"`.
-   - Release/idle-timeout must free both the ASR and aligner models.
-3. **Config** - `app/config.py`: default `MODEL_NAME` `Qwen/Qwen3-ASR-1.7B` (or 0.6B for CPU - decide)
-   when `ASR_ENGINE == "qwen3_asr"`; new env var for the aligner model (e.g. `QWEN3_ALIGNER_MODEL`,
-   empty = disabled); note `MODEL_QUANTIZATION` is ignored.
-4. **Factory / webservice** - register `"qwen3_asr"` in `app/factory/asr_model_factory.py`; extend the
-   Swagger visibility conditions in `app/webservice.py` for `word_timestamps`, `diarize`, speaker params.
-5. **Docker / offline** - check the Dockerfiles need `sox`; make sure model downloads land in the cached
-   HF dir so `deploy/dev/offline/` image preloading still works for prod.
-6. **Docs** - `docs/environmental-variables.md`, `docs/endpoints.md`, `docs/run.md`, `README.md`,
-   `CLAUDE.md`; commented `ASR_ENGINE=qwen3_asr` example in the compose files (don't change the active
-   defaults).
-
-## Verification (to do)
-
-Build the image and run real audio (`audio/Levitan_02.02.1943.mp3` plus an English clip):
-
-- short and long (>20 min would need a dedicated file; at least the 3m10s sample) clips, `output=json`
-  and `srt`;
-- `language` unset (auto-detect) vs. `language=ru`; `/detect-language`;
-- `word_timestamps=true` with and without the aligner configured;
-- `diarize=true` with `HF_TOKEN` (note task 019's container TLS issue reaching `huggingface.co`);
-- CPU image (speed/feasibility of 0.6B on CPU) and GPU image;
-- regression: other engines still start after the lock-file change.
-
-## Open questions
-
-- Default model size, given CPU is the primary dev target - 0.6B on CPU may be the only practical choice.
-- Whether the forced aligner should load by default (extra ~0.6B model in memory) or only on demand.
-- Whether the `-hf` repo variants or the original repos are the right ids for the pinned `qwen-asr`.
+- **Rebuild the real image** (`./deploy/dev/docker-rebuild.sh`) on a stable network to confirm the
+  Dockerfiles' `pip install --no-deps` step and the pruned lock end-to-end.
+- **GPU / 1.7B not tested** (no GPU run in this session), nor `diarize=true` (no HF_TOKEN set).
+- Japanese/Korean/Chinese alignment paths (raw aligner tokens, unspaced joining) not runtime-tested.
+- Bumping `qwen-asr` means editing the version in both Dockerfiles + docs and re-checking its pins against
+  `pyproject.toml` by hand, since Poetry no longer sees it.
+- `poetry.lock` was pruned rather than regenerated; the next `poetry lock` for any reason will rewrite it
+  (expected to be equivalent, but slow).

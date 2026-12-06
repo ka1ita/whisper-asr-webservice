@@ -88,6 +88,9 @@ poetry install --extras cpu
 # Install dependencies for cuda
 poetry install --extras cuda
 
+# Qwen3-ASR engine package, without its demo-UI dependencies (gradio/flask)
+poetry run pip install --no-deps qwen-asr==0.0.6
+
 # Run service
 poetry run asr-webservice --host 0.0.0.0 --port 9000
 ```
