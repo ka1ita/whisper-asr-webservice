@@ -8,13 +8,7 @@ from threading import Thread
 from typing import BinaryIO, List, Optional, Union
 
 import gigaam
-import gigaam.vad_utils as gigaam_vad_utils
 import numpy as np
-import torch
-from pyannote.audio import Model
-from pyannote.audio.core.model import HF_PYTORCH_WEIGHTS_NAME
-from pyannote.audio.core.task import Problem, Resolution, Specifications
-from torch.torch_version import TorchVersion
 from whisperx.diarize import assign_word_speakers
 
 from app.asr_models.asr_model import ASRModel
@@ -24,24 +18,29 @@ from app.utils import ResultWriter, WriteJSON, WriteSRT, WriteTSV, WriteTXT, Wri
 
 # GigaAM's own `transcribe()` raises for audio longer than this and requires
 # `transcribe_longform()` instead - mirrors gigaam.model.LONGFORM_THRESHOLD (in seconds).
-_LONGFORM_THRESHOLD_SECONDS = 25.0
+_LONGFORM_THRESHOLD_SECONDS = 30.0
+
+# "Dual-head" models (v4_*, multilingual_v2_*, and possibly v3_e2e_*) return a dict keyed by
+# head name instead of a single result - pick the normalized/punctuated "e2e" head over the
+# unnormalized "raw" one when both are present.
+_PREFERRED_HEAD = "e2e"
 
 
-def _load_segmentation_model_from_local_snapshot(model_id: str) -> Model:
+def _unwrap_head(result):
     """
-    Works around a bug in gigaam.vad_utils.load_segmentation_model: it passes the resolved
-    snapshot *directory* to pyannote's Model.from_pretrained(), which only accepts a checkpoint
-    file, a URL, or a HF repo id - a bare directory falls through to the repo-id branch and
-    huggingface_hub raises HFValidationError. Point it at the actual weights file instead.
+    GigaAM dispatches to a different model class per checkpoint config: "dual-head" models
+    (loaded as GigaAMDualASR) return transcribe()/transcribe_longform() results as a
+    dict[str, TranscriptionResult | LongformTranscriptionResult] keyed by head name
+    (observed: "e2e", "raw"); single-head models (GigaAMASR) return the result object
+    directly. Which class a given model name resolves to depends on the checkpoint's embedded
+    config, not just the name, so handle both shapes defensively rather than hardcoding it
+    per model name.
     """
-    local_path = gigaam_vad_utils.resolve_local_segmentation_path(model_id=model_id)
-    weights_path = os.path.join(local_path, HF_PYTORCH_WEIGHTS_NAME)
-
-    with torch.serialization.safe_globals([TorchVersion, Problem, Specifications, Resolution]):
-        return Model.from_pretrained(weights_path)
-
-
-gigaam_vad_utils.load_segmentation_model = _load_segmentation_model_from_local_snapshot
+    if isinstance(result, dict):
+        if _PREFERRED_HEAD in result:
+            return result[_PREFERRED_HEAD]
+        return next(iter(result.values()))
+    return result
 
 
 @dataclass
@@ -63,10 +62,11 @@ class Segment:
 
 class GigaAMASR(ASRModel):
     """
-    GigaAM (https://github.com/salute-developers/GigaAM) engine. Russian-only (v1-v3 model
-    lines) or multilingual, depending on CONFIG.MODEL_NAME. Supports transcription only - no
-    translation. Diarization is bolted on via the same pyannote-based pipeline the `whisperx`
-    engine uses (see app/diarization.py), since GigaAM has no native speaker diarization.
+    GigaAM (https://github.com/salute-developers/GigaAM) engine. Russian-only (v1-v3), Russian/
+    English (v4), or multilingual (multilingual_*/multilingual_v2_*), depending on
+    CONFIG.MODEL_NAME. Supports transcription only - no translation. Diarization is bolted on via
+    the same pyannote-based pipeline the `whisperx` engine uses (see app/diarization.py), since
+    GigaAM has no native speaker diarization.
     """
 
     def load_model(self):
@@ -102,12 +102,16 @@ class GigaAMASR(ASRModel):
         try:
             with self.model_lock:
                 if duration > _LONGFORM_THRESHOLD_SECONDS:
-                    result = self.model["gigaam"].transcribe_longform(wav_path, word_timestamps=bool(word_timestamps))
+                    result = _unwrap_head(
+                        self.model["gigaam"].transcribe_longform(wav_path, word_timestamps=bool(word_timestamps))
+                    )
                     segments = [
                         self._segment_to_dict(seg.start, seg.end, seg.text, seg.words) for seg in result.segments
                     ]
                 else:
-                    result = self.model["gigaam"].transcribe(wav_path, word_timestamps=bool(word_timestamps))
+                    result = _unwrap_head(
+                        self.model["gigaam"].transcribe(wav_path, word_timestamps=bool(word_timestamps))
+                    )
                     segments = [self._segment_to_dict(0.0, duration, result.text, result.words)]
         finally:
             os.remove(wav_path)

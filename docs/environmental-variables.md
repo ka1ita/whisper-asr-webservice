@@ -41,20 +41,26 @@ models. We observed that the difference becomes less significant for the `small.
 
 The distilled models offer improved inference speed while maintaining good accuracy.
 
-For the `gigaam` engine (Russian-focused, from [GigaAM](https://github.com/salute-developers/GigaAM)),
-`ASR_MODEL` is a GigaAM model name instead. Available ASR_MODELs are:
+For the `gigaam` engine (Russian/English/multilingual, from
+[GigaAM](https://github.com/salute-developers/GigaAM)), `ASR_MODEL` is a GigaAM model name instead.
+Available ASR_MODELs are:
 
-- Short names (aliased to the `v3_*` models below): `rnnt` (default), `ctc`, `e2e_rnnt`, `e2e_ctc`
+- Short names (aliased to the latest `v4_*` models, Russian/English): `rnnt` (default), `ctc`, `ssl`
 - Russian-only models: `v1_rnnt`, `v1_ctc`, `v2_rnnt`, `v2_ctc`, `v3_rnnt`, `v3_ctc`, `v3_e2e_rnnt`, `v3_e2e_ctc`
-- Multilingual models (CTC only): `multilingual_ctc`, `multilingual_large_ctc`
+- Russian/English models: `v4_rnnt`, `v4_ctc`
+- Multilingual models (21 languages): `multilingual_v2_rnnt` (also aliased as `multilingual_rnnt`)
+- Older multilingual models (CTC only): `multilingual_ctc`, `multilingual_large_ctc`
 - A local filesystem path to a fine-tuned `.ckpt` checkpoint
 
-GigaAM also ships `*_ssl` (self-supervised pretraining: `v1_ssl`, `v2_ssl`, `v3_ssl`, `multilingual_ssl`,
-`multilingual_large_ssl`) and `emo` (emotion recognition) model names, but those aren't speech-to-text
-models and aren't usable with this engine's transcription pipeline.
+GigaAM also ships `*_ssl` (self-supervised pretraining: `v1_ssl`, `v2_ssl`, `v3_ssl`, `v4_ssl`,
+`multilingual_ssl`, `multilingual_large_ssl`, `multilingual_v2_ssl`) and `emo` (emotion recognition)
+model names, but those aren't speech-to-text models and aren't usable with this engine's transcription
+pipeline.
 
-Audio longer than 25 seconds is automatically handled via GigaAM's own long-form transcription, which
-requires `HF_TOKEN` (see below) to download a pyannote voice-activity-detection model.
+Audio longer than 30 seconds is automatically handled via GigaAM's own long-form transcription, using
+GigaAM's own native voice-activity-detection model (downloaded from GigaAM's CDN, no `HF_TOKEN` needed
+for this part). `v4_*`/`multilingual_v2_*` models produce both a normalized ("e2e") and a raw
+transcription internally; this engine always uses the normalized "e2e" output.
 
 ### Configuring the `Model Path`
 
@@ -116,8 +122,8 @@ These options only apply when using the WhisperX engine:
 export HF_TOKEN=your_token_here
 ```
 
-Required when using the WhisperX engine to download the diarization model, and when using the GigaAM
-engine (for its long-form audio VAD model and/or diarization).
+Required when using the WhisperX engine to download the diarization model, and when using diarization
+with the GigaAM engine.
 
 When using `docker compose`, copy `.env.example` to `.env` and set `HF_TOKEN` there instead —
 `docker-compose.yml` and `docker-compose.gpu.yml` both load it via `env_file`.

@@ -16,18 +16,17 @@ class CONFIG:
     if ASR_ENGINE == "whisperx" and HF_TOKEN == "":
         print("You must set the HF_TOKEN environment variable to download the diarization model used by WhisperX.")
     if ASR_ENGINE == "gigaam" and HF_TOKEN == "":
-        print(
-            "You must set the HF_TOKEN environment variable to enable GigaAM's long-form audio support "
-            "(downloads a pyannote VAD segmentation model) and/or diarization."
-        )
+        print("You must set the HF_TOKEN environment variable to enable GigaAM diarization.")
 
     # Determine the computation device (GPU or CPU)
     DEVICE = os.getenv("ASR_DEVICE", "cuda" if torch.cuda.is_available() else "cpu")
 
     # Model name to use. For 'openai_whisper'/'faster_whisper'/'whisperx': a Whisper size
-    # (e.g. "base", "small"). For 'gigaam': a GigaAM model name (e.g. "rnnt", "ctc", "v1_rnnt",
-    # "v1_ctc", "v3_e2e_rnnt", or a "multilingual_*" variant) - see
-    # https://github.com/salute-developers/GigaAM for the full list.
+    # (e.g. "base", "small"). For 'gigaam': a GigaAM model name - "rnnt"/"ctc"/"ssl" are short
+    # aliases for the latest "v4_*" line (Russian/English); older lines are addressed by full
+    # name ("v1_rnnt", "v2_ctc", "v3_e2e_rnnt", ...), and "multilingual_v2_*"/"multilingual_*"
+    # select the multilingual lines - see https://github.com/salute-developers/GigaAM for the
+    # full list.
     MODEL_NAME = os.getenv("ASR_MODEL", "rnnt" if ASR_ENGINE == "gigaam" else "base")
 
     # Path to the model directory

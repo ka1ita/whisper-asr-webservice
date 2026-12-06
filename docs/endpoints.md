@@ -16,8 +16,9 @@ There are 2 endpoints available:
   - Full list of supported [audio](https://ffmpeg.org/general.html#Audio-Codecs) and [video](https://ffmpeg.org/general.html#Video-Codecs) formats.
 - You can enable word level timestamps output by `word_timestamps` parameter (Faster Whisper and GigaAM).
 - You can Enable the voice activity detection (VAD) to filter out parts of the audio without speech  by `vad_filter` parameter (only with `Faster Whisper` for now).
-- The GigaAM engine only supports `transcribe` (not `translate`) and, for its non-multilingual models
-  (the default), only Russian audio.
+- The GigaAM engine only supports `transcribe` (not `translate`); language coverage depends on the
+  configured model - the default (`v4_*`) handles Russian and English, older `v1`-`v3` lines are
+  Russian-only, and `multilingual_*`/`multilingual_v2_*` cover more languages.
 
 ### Request URL Query Params
 

@@ -20,6 +20,7 @@ services:
       - ASR_ENGINE=gigaam
       - ASR_MODEL=v3_ctc
       - ASR_REQUEST_LOGGING=true
+      #- ASR_MODEL=v4_rnnt
       #- ASR_MODEL=v3_e2e_rnnt
       #- ASR_ENGINE=whisperx
       #- ASR_MODEL=tiny
