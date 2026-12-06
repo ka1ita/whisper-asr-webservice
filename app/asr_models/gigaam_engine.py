@@ -97,6 +97,11 @@ class GigaAMASR(ASRModel):
         if task == "translate":
             print("Warning: GigaAM only supports transcription, not translation. Ignoring task=translate.")
 
+        if audio.size == 0:
+            # Normally rejected earlier by app.utils.load_audio; never hand GigaAM an empty WAV, which
+            # it fails on with an opaque torch.frombuffer "buffer length (0)" ValueError.
+            raise ValueError("GigaAM cannot transcribe empty audio (0 samples)")
+
         duration = audio.shape[0] / CONFIG.SAMPLE_RATE
         wav_path = self._write_temp_wav(audio)
         try:

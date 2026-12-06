@@ -136,3 +136,5 @@ export ASR_REQUEST_LOGGING=true
 
 Defaults to `false`. Logs a line to stdout when an `/asr` or `/detect-language` request starts
 (filename and params) and when it finishes (with elapsed time). Set to `true` to enable.
+Requests that fail (undecodable audio, engine errors) are always logged with their filename, regardless of
+this setting.

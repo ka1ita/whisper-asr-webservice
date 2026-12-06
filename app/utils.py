@@ -1,5 +1,6 @@
 import json
 import os
+import tempfile
 from dataclasses import asdict
 from typing import BinaryIO, TextIO
 
@@ -94,6 +95,10 @@ class WriteJSON(ResultWriter):
         json.dump(result, file)
 
 
+class AudioDecodeError(ValueError):
+    """The uploaded audio could not be decoded, or decoded to zero samples."""
+
+
 def load_audio(file: BinaryIO, encode=True, sr: int = CONFIG.SAMPLE_RATE):
     """
     Open an audio file object and read as mono waveform, resampling as necessary.
@@ -109,19 +114,44 @@ def load_audio(file: BinaryIO, encode=True, sr: int = CONFIG.SAMPLE_RATE):
     Returns
     -------
     A NumPy array containing the audio waveform, in float32 dtype.
+
+    Raises
+    ------
+    AudioDecodeError
+        If ffmpeg fails, or the result contains no samples.
     """
+    stderr = ""
     if encode:
+        # Spool the upload to a temp file and hand ffmpeg a path rather than piping it via stdin:
+        # seek-dependent containers (MP4/M4A/MOV with the `moov` atom at the end of the file, the
+        # norm for phone/recorder output) can't be demuxed from a non-seekable pipe, and ffmpeg 7
+        # then exits 0 with *no* output instead of failing.
+        fd, tmp_path = tempfile.mkstemp(prefix="asr-upload-")
         try:
+            with os.fdopen(fd, "wb") as tmp:
+                while chunk := file.read(1024 * 1024):
+                    tmp.write(chunk)
             # This launches a subprocess to decode audio while down-mixing and resampling as necessary.
             # Requires the ffmpeg CLI and `ffmpeg-python` package to be installed.
-            out, _ = (
-                ffmpeg.input("pipe:", threads=0)
+            out, err = (
+                ffmpeg.input(tmp_path, threads=0)
                 .output("-", format="s16le", acodec="pcm_s16le", ac=1, ar=sr)
-                .run(cmd="ffmpeg", capture_stdout=True, capture_stderr=True, input=file.read())
+                .run(
+                    cmd=["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error"],
+                    capture_stdout=True,
+                    capture_stderr=True,
+                )
             )
+            stderr = err.decode(errors="replace")
         except ffmpeg.Error as e:
-            raise RuntimeError(f"Failed to load audio: {e.stderr.decode()}") from e
+            raise AudioDecodeError(f"Failed to load audio: {e.stderr.decode(errors='replace')}") from e
+        finally:
+            os.remove(tmp_path)
     else:
         out = file.read()
+
+    if len(out) < 2:
+        detail = f" ffmpeg output: {stderr.strip()}" if stderr.strip() else ""
+        raise AudioDecodeError(f"Decoded audio is empty (no samples).{detail}")
 
     return np.frombuffer(out, np.int16).flatten().astype(np.float32) / 32768.0
