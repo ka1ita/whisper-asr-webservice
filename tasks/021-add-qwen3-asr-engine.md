@@ -1,7 +1,7 @@
 # 021 - Add Qwen3-ASR as a new ASR engine
 
-**Status:** Done (runtime-verified on CPU with `Qwen/Qwen3-ASR-0.6B`; full Docker image rebuild not completed - see
-follow-ups)
+**Status:** Done (runtime-verified on CPU with `Qwen/Qwen3-ASR-0.6B`; full CPU Docker image rebuilt and
+smoke-tested)
 
 ## Ask
 
@@ -107,15 +107,20 @@ CPU, no HF_TOKEN:
 Accuracy notes (model, not engine): 0.6B makes some Russian word errors (`вынули` for `вынудили`) and rendered
 the closing `Совинформбюро` as `Soft Inform Bureau`.
 
+**Full image rebuild**: `./deploy/dev/docker-rebuild.sh` was retried later and succeeded on its second attempt
+(the first again hit a PyPI read timeout). The rebuilt `asr-webservice:latest` has `qwen-asr` 0.0.6,
+`accelerate` 1.12.0, `nagisa`, `soynlp`, `torch` 2.7.1+cpu and `transformers` 4.57.6, and no `gradio`, `flask` or
+`sox`, which confirms the Dockerfile's `pip install --no-deps` step and the pruned lock end-to-end. Smoke test of
+the image's own code (nothing mounted), `ASR_ENGINE=qwen3_asr`: `audio/voice-sample-96kbps.m4a`, `output=srt` ->
+200 in 36s, correct SRT. `Dockerfile.gpu` was not built.
+
 Test container removed. Left behind for re-testing: image `asr-webservice:qwen3-quick` and volume
 `qwen3_test_cache` (~2.5 GB of downloaded models) - delete with
 `docker rmi asr-webservice:qwen3-quick && docker volume rm qwen3_test_cache` when done.
 
 ## Follow-ups / not done
 
-- **Rebuild the real image** (`./deploy/dev/docker-rebuild.sh`) on a stable network to confirm the
-  Dockerfiles' `pip install --no-deps` step and the pruned lock end-to-end.
-- **GPU / 1.7B not tested** (no GPU run in this session), nor `diarize=true` (no HF_TOKEN set).
+- **GPU / 1.7B not tested** (no GPU run, `Dockerfile.gpu` not built), nor `diarize=true` (no HF_TOKEN set).
 - Japanese/Korean/Chinese alignment paths (raw aligner tokens, unspaced joining) not runtime-tested.
 - Bumping `qwen-asr` means editing the version in both Dockerfiles + docs and re-checking its pins against
   `pyproject.toml` by hand, since Poetry no longer sees it.
