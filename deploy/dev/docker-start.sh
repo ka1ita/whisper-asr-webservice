@@ -30,14 +30,25 @@ fi
 echo "Starting ${service} ..."
 docker compose -f "$compose_file" up -d "$service"
 
+# 127.0.0.1, not localhost: on Windows/Git Bash localhost resolves to IPv6 first and the
+# connection hangs instead of failing.
 echo "Waiting for ${service} to become ready..."
+ready=0
 for _ in $(seq 1 60); do
-  if curl --silent --fail --output /dev/null "http://localhost:9000/docs"; then
-    echo "${service} is ready."
+  if curl --silent --fail --max-time 5 --output /dev/null "http://127.0.0.1:9000/docs"; then
+    ready=1
     break
   fi
   sleep 5
 done
+
+if [[ "$ready" == 1 ]]; then
+  echo "${service} is ready."
+else
+  echo "ERROR: ${service} did not answer on http://127.0.0.1:9000/docs within 5 minutes." >&2
+  echo "Check its logs: docker compose -f ${compose_file} logs ${service}" >&2
+  exit 1
+fi
 
 echo "Running client against ${service} ..."
 docker compose -f "$compose_file" run --rm client

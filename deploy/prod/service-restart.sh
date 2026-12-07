@@ -23,7 +23,7 @@ fi
 echo "Waiting for ${service} to become ready ..."
 ready=0
 for _ in $(seq 1 60); do
-  if curl --silent --fail --output /dev/null "http://localhost:9000/docs"; then
+  if curl --silent --fail --max-time 5 --output /dev/null "http://127.0.0.1:9000/docs"; then
     ready=1
     break
   fi
@@ -33,7 +33,7 @@ done
 if [[ "$ready" == 1 ]]; then
   echo "${service} is ready."
 else
-  echo "WARNING: ${service} did not answer on http://localhost:9000/docs within 5 minutes." >&2
+  echo "WARNING: ${service} did not answer on http://127.0.0.1:9000/docs within 5 minutes." >&2
   echo "Check what it is doing with service-logs.sh (same directory)." >&2
   exit 1
 fi
