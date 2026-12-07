@@ -23,6 +23,9 @@ COPY --from=swagger-ui /usr/share/nginx/html/swagger-ui-bundle.js swagger-ui-ass
 
 RUN poetry config virtualenvs.in-project true
 RUN poetry install --extras cpu
+# qwen-asr is installed without its declared dependencies (gradio/flask/sox, only used by its demo
+# CLI); the ones its inference code needs are in pyproject.toml.
+RUN $POETRY_VENV/bin/pip install --no-deps qwen-asr==0.0.6
 
 EXPOSE 9000
 
